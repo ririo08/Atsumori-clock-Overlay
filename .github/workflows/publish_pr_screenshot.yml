@@ -1,0 +1,122 @@
+name: Publish PR screenshot preview
+
+on:
+  workflow_run:
+    workflows: [pr_check_generate]
+    types: [completed]
+
+permissions: {}
+
+jobs:
+  publish:
+    if: >-
+      github.event.workflow_run.event == 'pull_request' &&
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.head_repository.id == github.event.repository.id
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      pull-requests: write
+    steps:
+      # No checkout, cache, or execution of anything from the triggering PR.
+      - name: Publish the current PR screenshot
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 - <<'PY'
+          import base64
+          import hashlib
+          import io
+          import json
+          import os
+          import re
+          import struct
+          import subprocess
+          import zipfile
+          from pathlib import Path
+
+          def gh(path, *args, data=None):
+              return subprocess.run(
+                  ["gh", "api", "-H", "X-GitHub-Api-Version: 2026-03-10", *args, path],
+                  input=data, stdout=subprocess.PIPE, check=True, timeout=45,
+              ).stdout
+
+          def get(path):
+              return json.loads(gh(path))
+
+          def skip(message):
+              print(message)
+              raise SystemExit(0)
+
+          event = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text())
+          run = event["workflow_run"]
+          repo_id = event["repository"]["id"]
+          repo = "repos/" + os.environ["GITHUB_REPOSITORY"]
+          head = run["head_sha"]
+          run_id = int(run["id"])
+          if (run["event"] != "pull_request" or run["conclusion"] != "success"
+                  or (run.get("head_repository") or {}).get("id") != repo_id
+                  or run["path"].split("@", 1)[0] != ".github/workflows/ci_pr.yml"
+                  or not re.fullmatch(r"[a-f0-9]{40}", head)):
+              skip("Not a successful same-repository screenshot run.")
+
+          candidates = [
+              int(p["number"]) for p in run["pull_requests"]
+              if p["base"]["repo"]["id"] == repo_id and p["base"]["ref"] == "main"
+              and p["head"]["repo"]["id"] == repo_id and p["head"]["sha"] == head
+          ]
+          if len(candidates) != 1:
+              skip("No unique matching PR in the triggering run.")
+          pr = f"{repo}/pulls/{candidates[0]}"
+
+          def current():
+              p = get(pr)
+              return (p["state"] == "open" and p["base"]["ref"] == "main"
+                      and p["base"]["repo"]["id"] == repo_id
+                      and (p["head"].get("repo") or {}).get("id") == repo_id
+                      and p["head"]["sha"] == head)
+
+          if not current():
+              skip("PR is closed or its head has changed.")
+
+          max_bytes = 256 * 1024
+          result = get(f"{repo}/actions/runs/{run_id}/artifacts?name=screenshot&per_page=10")
+          matches = result["artifacts"]
+          if result["total_count"] != 1 or len(matches) != 1:
+              skip("Expected exactly one screenshot artifact.")
+          a = matches[0]
+          digest = a.get("digest") or ""
+          if (a["name"] != "screenshot" or a["expired"]
+                  or not 0 < a["size_in_bytes"] <= max_bytes
+                  or not re.fullmatch(r"sha256:[a-f0-9]{64}", digest)):
+              skip("Screenshot artifact metadata did not pass validation.")
+          blob = gh(f'{repo}/actions/artifacts/{int(a["id"])}/zip')
+          if len(blob) > max_bytes or "sha256:" + hashlib.sha256(blob).hexdigest() != digest:
+              raise ValueError("Screenshot archive size or digest mismatch.")
+          with zipfile.ZipFile(io.BytesIO(blob)) as archive:
+              entries = archive.infolist()
+              if (len(entries) != 1 or entries[0].filename != "screenshot.png"
+                      or not 0 < entries[0].file_size <= max_bytes):
+                  raise ValueError("Expected a single bounded screenshot.png.")
+              png = archive.read(entries[0])
+          if not png.startswith(bytes.fromhex("89504e470d0a1a0a0000000d49484452")) or len(png) < 33:
+              raise ValueError("Invalid PNG header.")
+          width, height = struct.unpack(">II", png[16:24])
+          if not (0 < width <= 4096 and 0 < height <= 4096):
+              raise ValueError("Unexpected screenshot dimensions.")
+
+          src = base64.b64encode(png).decode("ascii")
+          body = (
+              '<!doctype html><html lang="en"><meta charset="utf-8">'
+              '<title>Atsumori Clock screenshot</title><h1>Atsumori Clock screenshot</h1>'
+              f'<p>CI run {run_id}</p><img alt="Overlay screenshot" '
+              f'width="{width}" height="{height}" src="data:image/png;base64,{src}"></html>'
+          )
+          payload = json.dumps({"type": "embedded_html", "commit_oid": head, "body": body})
+          if not current():
+              skip("PR changed while preparing the screenshot.")
+          out = gh(f"{pr}/artifacts/clock-screenshot-ci", "--method", "PUT", "--input", "-",
+                   "--jq", "{id, name, type, commit_oid}", data=payload.encode())
+          print(out.decode().strip())
+          PY
