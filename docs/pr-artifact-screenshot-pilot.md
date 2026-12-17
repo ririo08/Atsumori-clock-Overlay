@@ -9,3 +9,5 @@
 この試験は表示の検証であり、Actionsでの自動投稿を検証するものではありません。試験のためにこのPRをマージする必要はありません。
 
 [GitHub REST API: Pull request artifacts](https://docs.github.com/en/rest/pulls/artifacts)
+
+追試: #179 のマージ後、このコミットのCIで Gyazo と PR Artifacts の両方にスクリーンショットが投稿されることを確認します。
