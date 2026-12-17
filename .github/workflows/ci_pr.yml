@@ -51,7 +51,10 @@ jobs:
       # Puppeteer を用いてスクリーンショットを取得
       - name: Capture screenshot with Puppeteer
         run: |
-          npm install puppeteer
+          # Keep the screenshot tool outside the app's Bun dependency graph.
+          puppeteer_prefix=$(mktemp -d)
+          npm install --prefix "$puppeteer_prefix" --ignore-scripts --no-package-lock --no-audit --no-fund puppeteer
+          "$puppeteer_prefix/node_modules/.bin/puppeteer" browsers install chrome
           cat << 'EOF' > screenshot.js
           const puppeteer = require('puppeteer');
           (async () => {
@@ -62,7 +65,7 @@ jobs:
             await browser.close();
           })();
           EOF
-          node screenshot.js
+          NODE_PATH="$puppeteer_prefix/node_modules" node screenshot.js
 
       # 取得したスクリーンショットをアーティファクトとしてアップロード
       - name: Upload screenshot artifact
