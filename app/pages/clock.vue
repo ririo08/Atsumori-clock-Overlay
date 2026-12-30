@@ -1,5 +1,5 @@
 <script lang="ts" setup>
-import { PositionTypes } from '~/types/PositionTypes'
+import type { PositionTypes } from '~/types/PositionTypes'
 
 definePageMeta({
   layout: 'empty',

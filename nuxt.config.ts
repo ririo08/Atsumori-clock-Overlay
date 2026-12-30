@@ -1,9 +1,5 @@
 // https://nuxt.com/docs/api/configuration/nuxt-config
 export default defineNuxtConfig({
-  ssr: false,
-  spaLoadingTemplate: false,
-
-  compatibilityDate: '2026-02-11',
 
   modules: [
     '@nuxtjs/tailwindcss',
@@ -12,8 +8,7 @@ export default defineNuxtConfig({
     '@vueuse/nuxt',
     '@nuxt/test-utils/module',
   ],
-
-  css: ['assets/style.scss'],
+  ssr: false,
 
   app: {
     baseURL: process.env.BASE_URL,
@@ -41,9 +36,20 @@ export default defineNuxtConfig({
     },
   },
 
+  css: ['assets/style.scss'],
+  spaLoadingTemplate: false,
+
   runtimeConfig: {
     public: {
       isDev: '',
+    },
+  },
+
+  compatibilityDate: '2026-02-11',
+
+  nitro: {
+    prerender: {
+      ignore: ['/compare', '/compare/**'],
     },
   },
 
@@ -56,12 +62,6 @@ export default defineNuxtConfig({
   icon: {
     clientBundle: {
       scan: true,
-    },
-  },
-
-  nitro: {
-    prerender: {
-      ignore: ['/compare', '/compare/**'],
     },
   },
 })

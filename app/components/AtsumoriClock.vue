@@ -17,7 +17,7 @@ useHead({
 })
 
 const props = withDefaults(defineProps<{
-  color: string
+  color?: string
   fixedDate?: Date | string | number
 }>(), {
   color: '#fafee8',
@@ -25,7 +25,7 @@ const props = withDefaults(defineProps<{
 })
 
 const { createClockString } = useClock()
-const now = useNow({ interval: 100 })
+const now = useNow({ scheduler: callback => useIntervalFn(callback, 100) })
 
 const parseFixedDate = (): Date | null => {
   if (
